@@ -1,6 +1,7 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { fromHex } from '@mysten/bcs';
 import { describe, expect, it } from 'vitest';
 
 import { bcs } from '../../../src/bcs/index.js';
@@ -14,6 +15,7 @@ import {
 } from '../../../src/multisig/index.js';
 import { MAX_SIGNER_IN_MULTISIG } from '../../../src/multisig/publickey.js';
 import { verifyPersonalMessageSignature } from '../../../src/verify/index.js';
+import vector from './mldsa65-vectors.json' with { type: 'json' };
 
 const MESSAGE = new TextEncoder().encode('hello');
 
@@ -69,6 +71,46 @@ describe('Multisig with ML-DSA-65 members', () => {
 		expect(await publicKey.verifyPersonalMessage(new TextEncoder().encode('bye'), multisig)).toBe(
 			false,
 		);
+	});
+
+	it('accepts the checked-in Rust signature as one member', async () => {
+		const mldsa65 = MLDSA65Keypair.fromSecretKey(fromHex(vector.seed));
+		expect(mldsa65.toSuiAddress()).toEqual(vector.address);
+
+		const ed25519 = Ed25519Keypair.fromSecretKey(new Uint8Array(32).fill(1));
+		const publicKey = MultiSigPublicKey.fromPublicKeys({
+			threshold: 2,
+			publicKeys: [
+				{ publicKey: ed25519.getPublicKey(), weight: 1 },
+				{ publicKey: mldsa65.getPublicKey(), weight: 1 },
+			],
+		});
+
+		const message = new TextEncoder().encode(vector.personalMessage);
+		const edSig = (await ed25519.signPersonalMessage(message)).signature;
+		const multisig = publicKey.combinePartialSignatures([edSig, vector.signature]);
+		expect(await publicKey.verifyPersonalMessage(message, multisig)).toBe(true);
+
+		const parsed = parseSerializedSignature(multisig);
+		if (parsed.signatureScheme !== 'MultiSig') {
+			throw new Error(`expected a MultiSig signature, got ${parsed.signatureScheme}`);
+		}
+		expect(parsePartialSignatures(parsed.multisig).map((p) => p.signatureScheme)).toEqual([
+			'ED25519',
+			'MLDSA65',
+		]);
+		const recovered = await verifyPersonalMessageSignature(message, multisig, {
+			offline: true,
+			address: publicKey.toSuiAddress(),
+		});
+		expect(recovered.toSuiAddress()).toEqual(publicKey.toSuiAddress());
+
+		expect(
+			await publicKey.verifyPersonalMessage(
+				message,
+				publicKey.combinePartialSignatures([vector.signature]),
+			),
+		).toBe(false);
 	});
 
 	it('signs through MultiSigSigner', async () => {
