@@ -1,5 +1,12 @@
 # @mysten/sui.js
 
+## 3.0.2
+
+### Patch Changes
+
+- 64aab47: Pin `@noble/post-quantum` to exactly 0.7.1, so ML-DSA-65 signing only changes with an SDK
+  release.
+
 ## 3.0.1
 
 ### Patch Changes
